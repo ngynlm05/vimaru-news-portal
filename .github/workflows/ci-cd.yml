@@ -1,4 +1,4 @@
-name: CI/CD - Kiem thu va trien khai cong tin tuc VIMARU
+name: CI/CD - Kiểm thử và triển khai cổng tin tức VIMARU
 
 on:
   pull_request:
@@ -15,33 +15,33 @@ defaults:
 
 jobs:
   ci:
-    name: CI - Dong goi va kiem thu
+    name: CI - Đóng gói và kiểm thử
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       JWT_SECRET: khoa-chi-dung-de-kiem-thu-ci
       ADMIN_PASSWORD: mat-khau-kiem-thu-ci
     steps:
-      - name: Lay ma nguon
+      - name: Lấy mã nguồn
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Kiem tra moi truong va cau hinh Docker Compose
+      - name: Kiểm tra môi trường và cấu hình Docker Compose
         run: |
           docker --version
           docker compose version
           docker compose config -q
 
-      - name: Tao anh Docker cho ba dich vu
+      - name: Tạo Docker image cho ba dịch vụ
         run: docker compose build
 
-      - name: Khoi dong va xem trang thai cac dich vu
+      - name: Khởi động và kiểm tra trạng thái các dịch vụ
         run: |
           docker compose up -d
           docker compose ps
 
-      - name: Kiem tra giao dien va cac API qua Nginx
+      - name: Kiểm tra giao diện và các API qua Nginx
         run: |
           get() {
             curl -fsS --max-time 15 --retry 10 --retry-delay 3 --retry-all-errors "http://127.0.0.1:3000$1"
@@ -51,16 +51,16 @@ jobs:
           get /auth/health | jq -e '.status == "ok" and .service == "vimaru-auth-service"'
           get /api/news | jq -e '(.items | type == "array") and (.pagination.total | type == "number")'
 
-      - name: Hien thi nhat ky khi co loi
+      - name: Hiển thị nhật ký khi có lỗi
         if: failure()
         run: docker compose logs --tail 50
 
-      - name: Don dep moi truong kiem thu
+      - name: Dọn dẹp môi trường kiểm thử
         if: always()
         run: docker compose down -v
 
   deploy:
-    name: CD - Trien khai len VPS Oracle
+    name: CD - Triển khai lên VPS Oracle
     needs: ci
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -69,7 +69,7 @@ jobs:
       group: vimaru-production
       cancel-in-progress: false
     steps:
-      - name: Ket noi SSH va trien khai dung phien ban tren nhanh main
+      - name: Kết nối SSH và triển khai đúng phiên bản trên nhánh main
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
@@ -85,7 +85,7 @@ jobs:
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
             -o ConnectTimeout=20 "$VPS_USER@$VPS_HOST" "deploy $GITHUB_SHA"
 
-      - name: Kiem tra giao dien va dich vu qua HTTPS sau khi trien khai
+      - name: Kiểm tra giao diện và các dịch vụ qua HTTPS sau khi triển khai
         run: |
           get() {
             curl -fsS --max-time 15 --retry 10 --retry-delay 3 --retry-all-errors "https://devops.nlam182.qzz.io$1"
