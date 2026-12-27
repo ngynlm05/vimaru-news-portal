@@ -1,0 +1,95 @@
+name: CI/CD - Kiem thu va trien khai cong tin tuc VIMARU
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ci:
+    name: CI - Dong goi va kiem thu
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JWT_SECRET: khoa-chi-dung-de-kiem-thu-ci
+      ADMIN_PASSWORD: mat-khau-kiem-thu-ci
+    steps:
+      - name: Lay ma nguon
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Kiem tra moi truong va cau hinh Docker Compose
+        run: |
+          docker --version
+          docker compose version
+          docker compose config -q
+
+      - name: Tao anh Docker cho ba dich vu
+        run: docker compose build
+
+      - name: Khoi dong va xem trang thai cac dich vu
+        run: |
+          docker compose up -d
+          docker compose ps
+
+      - name: Kiem tra giao dien va cac API qua Nginx
+        run: |
+          get() {
+            curl -fsS --max-time 15 --retry 10 --retry-delay 3 --retry-all-errors "http://127.0.0.1:3000$1"
+          }
+          get / | grep 'id="root"'
+          get /api/health | jq -e '.status == "ok" and .service == "vimaru-news-backend"'
+          get /auth/health | jq -e '.status == "ok" and .service == "vimaru-auth-service"'
+          get /api/news | jq -e '(.items | type == "array") and (.pagination.total | type == "number")'
+
+      - name: Hien thi nhat ky khi co loi
+        if: failure()
+        run: docker compose logs --tail 50
+
+      - name: Don dep moi truong kiem thu
+        if: always()
+        run: docker compose down -v
+
+  deploy:
+    name: CD - Trien khai len VPS Oracle
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: vimaru-production
+      cancel-in-progress: false
+    steps:
+      - name: Ket noi SSH va trien khai dung phien ban tren nhanh main
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/deploy_key" "$dir/known_hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$dir/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$dir/known_hosts"
+          ssh -i "$dir/deploy_key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o ConnectTimeout=20 "$VPS_USER@$VPS_HOST" "deploy $GITHUB_SHA"
+
+      - name: Kiem tra giao dien va dich vu qua HTTPS sau khi trien khai
+        run: |
+          get() {
+            curl -fsS --max-time 15 --retry 10 --retry-delay 3 --retry-all-errors "https://devops.nlam182.qzz.io$1"
+          }
+          get / | grep 'id="root"'
+          get /api/health | jq -e '.status == "ok" and .service == "vimaru-news-backend"'
+          get /auth/health | jq -e '.status == "ok" and .service == "vimaru-auth-service"'
