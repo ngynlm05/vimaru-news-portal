@@ -1,0 +1,32 @@
+name: vimaru
+services:
+  backend:
+    image: vimaru-backend:1.0
+    build: ./backend
+    ports: ["4000:4000"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - news-data:/app/data
+
+  auth-service:
+    image: vimaru-auth:1.0
+    build: ./auth-service
+    ports: ["5000:5000"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+
+  frontend:
+    image: vimaru-frontend:1.0
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:4000/api
+        VITE_AUTH_BASE_URL: http://localhost:5000/api
+    ports: ["3000:80"]
+    depends_on: [backend, auth-service]
+
+volumes:
+  news-data:
+
